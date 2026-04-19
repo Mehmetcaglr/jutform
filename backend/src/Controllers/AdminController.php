@@ -20,20 +20,27 @@ class AdminController
             Response::error('Forbidden', 403);
         }
         $pdo = Database::getInstance();
-        $sql = 'SELECT SUM(
-            CAST(
-              SUBSTRING(
-                value,
-                LOCATE(\'"amount":\', value) + 9,
-                LOCATE(\',\', value, LOCATE(\'"amount":\', value)) - (LOCATE(\'"amount":\', value) + 9)
-              ) AS DECIMAL(10,2)
-            )
-          ) AS total
-          FROM app_config
-          WHERE config_key REGEXP \'^payment_[0-9]+$\'';
+
+        // TICKET-008: Önceki sorgu app_config tablosundan JSON string'i
+        // SUBSTRING+LOCATE ile parse ediyordu. Bu yöntem virgülden önce
+        // kestiği için 49.99 → 49 gibi yanlış tutarlar üretiyordu.
+        // Doğru kaynak payments tablosu; sadece onaylı ödemeler toplanır.
+        $sql = 'SELECT
+                COALESCE(SUM(amount), 0.00)      AS revenue_total,
+                COUNT(*)                          AS transaction_count,
+                MIN(paid_at)                      AS first_payment_at,
+                MAX(paid_at)                      AS last_payment_at
+            FROM payments
+            WHERE status = \'approved\'';
+
         $row = $pdo->query($sql)->fetch(\PDO::FETCH_ASSOC);
-        $total = $row['total'] ?? null;
-        Response::json(['revenue_total' => $total !== null ? (float) $total : 0.0]);
+
+        Response::json([
+            'revenue_total'       => round((float) ($row['revenue_total'] ?? 0), 2),
+            'transaction_count'   => (int) ($row['transaction_count'] ?? 0),
+            'first_payment_at'    => $row['first_payment_at'] ?? null,
+            'last_payment_at'     => $row['last_payment_at'] ?? null,
+        ]);
     }
 
     public function internalConfig(Request $request): void

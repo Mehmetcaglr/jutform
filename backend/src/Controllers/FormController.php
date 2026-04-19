@@ -4,6 +4,7 @@ namespace JutForm\Controllers;
 
 use JutForm\Core\Database;
 use JutForm\Core\QueueService;
+use JutForm\Core\RedisClient;
 use JutForm\Core\Request;
 use JutForm\Core\RequestContext;
 use JutForm\Core\Response;
@@ -23,19 +24,22 @@ class FormController
             Response::error('Unauthorized', 401);
         }
         $forms = Form::findByUser($uid);
+        // TICKET-009: Önceden form başına 2 submission + 1 user sorgusu (N+1).
+        $formIds = array_map(static fn(array $f): int => (int) $f['id'], $forms);
+        $statsByForm = Submission::aggregateStatsByFormIds($formIds);
+        $ownerRow = User::find($uid) ?? [];
+        $ownerDisplay = $ownerRow['display_name'] ?? $ownerRow['username'] ?? '';
         $out = [];
         foreach ($forms as $f) {
             $formId = (int) $f['id'];
-            $count = Submission::countByForm($formId);
-            $latest = Submission::getLatestSubmittedAt($formId);
-            $owner = User::find((int) $f['user_id']);
+            $stats = $statsByForm[$formId] ?? ['count' => 0, 'latest' => null];
             $out[] = [
                 'id' => $formId,
                 'title' => $f['title'],
                 'status' => $f['status'],
-                'submission_count' => $count,
-                'last_submission_at' => $latest,
-                'owner_display_name' => $owner['display_name'] ?? $owner['username'] ?? '',
+                'submission_count' => $stats['count'],
+                'last_submission_at' => $stats['latest'],
+                'owner_display_name' => $ownerDisplay,
             ];
         }
         Response::json(['forms' => $out]);
@@ -119,14 +123,34 @@ class FormController
         }
         if (isset($body['settings']) && is_array($body['settings'])) {
             foreach ($body['settings'] as $sk => $sv) {
-                if (is_bool($sv)) {
-                    KeyValueStore::set((int) $id, (string) $sk, $sv ? 'true' : 'false');
-                } else {
-                    KeyValueStore::set((int) $id, (string) $sk, is_string($sv) ? $sv : json_encode($sv));
-                }
+                // TICKET-003: Normalize bool-like values (PHP bool, 1/0, "true"/"false")
+                // so KeyValueStore persists 'true'/'false' as getBool() expects.
+                $normalized = self::normalizeBoolSetting($sv);
+                KeyValueStore::set((int) $id, (string) $sk, $normalized);
             }
         }
         Response::json(['ok' => true]);
+    }
+
+    private static function normalizeBoolSetting(mixed $value): string
+    {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+        if ($value === 1 || $value === 0) {
+            return $value === 1 ? 'true' : 'false';
+        }
+        if (is_string($value)) {
+            $lower = strtolower(trim($value));
+            if ($lower === 'true' || $lower === '1') {
+                return 'true';
+            }
+            if ($lower === 'false' || $lower === '0') {
+                return 'false';
+            }
+        }
+
+        return is_string($value) ? $value : json_encode($value);
     }
 
     public function analytics(Request $request): void
@@ -135,7 +159,23 @@ class FormController
         if ($uid === null) {
             Response::error('Unauthorized', 401);
         }
-        $data = ExternalApiService::fetchAnalyticsAggregate();
-        Response::json(['analytics' => $data, 'user_id' => $uid]);
+
+        // TICKET-009: Analytics upstream 3-8 sn gecikme yapıyor.
+        // Redis cache ile dakikada bir upstream çağrılır; diğer istekler cache'ten döner.
+        $cacheKey = 'analytics_aggregate';
+        try {
+            $redis = RedisClient::getInstance();
+            $cached = $redis->get($cacheKey);
+            if ($cached !== false && $cached !== null) {
+                $data = json_decode((string) $cached, true) ?? [];
+                Response::json(['analytics' => $data, 'user_id' => $uid, 'cached' => true]);
+            }
+            $data = ExternalApiService::fetchAnalyticsAggregate();
+            $redis->setex($cacheKey, 60, json_encode($data, JSON_UNESCAPED_UNICODE));
+        } catch (\RedisException) {
+            $data = ExternalApiService::fetchAnalyticsAggregate();
+        }
+
+        Response::json(['analytics' => $data, 'user_id' => $uid, 'cached' => false]);
     }
 }

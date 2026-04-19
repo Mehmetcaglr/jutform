@@ -4,6 +4,7 @@ namespace JutForm\Controllers;
 
 use JutForm\Core\Database;
 use JutForm\Core\QueueService;
+use JutForm\Core\RedisClient;
 use JutForm\Core\Request;
 use JutForm\Core\RequestContext;
 use JutForm\Core\Response;
@@ -45,9 +46,28 @@ class SubmissionController
         $related = [];
         $ctx = RequestContext::$currentUserId;
         if ($ctx !== null) {
-            $stmt = $pdo->prepare('SELECT id, title FROM forms WHERE user_id = ? ORDER BY updated_at DESC LIMIT 20');
-            $stmt->execute([$ctx]);
-            $related = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            // TICKET-009: related_forms sorgusu her istekte DB yükü yaratıyor; 30 sn cache.
+            $relatedCacheKey = 'user_forms_sidebar_' . $ctx;
+            try {
+                $redis = RedisClient::getInstance();
+                $cachedForms = $redis->get($relatedCacheKey);
+                if ($cachedForms !== false && $cachedForms !== null) {
+                    $related = json_decode((string) $cachedForms, true) ?? [];
+                } else {
+                    $stmt = $pdo->prepare(
+                        'SELECT id, title FROM forms WHERE user_id = ? ORDER BY updated_at DESC LIMIT 20'
+                    );
+                    $stmt->execute([$ctx]);
+                    $related = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+                    $redis->setex($relatedCacheKey, 30, json_encode($related, JSON_UNESCAPED_UNICODE));
+                }
+            } catch (\RedisException) {
+                $stmt = $pdo->prepare(
+                    'SELECT id, title FROM forms WHERE user_id = ? ORDER BY updated_at DESC LIMIT 20'
+                );
+                $stmt->execute([$ctx]);
+                $related = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+            }
         }
 
         Response::json([
@@ -60,6 +80,33 @@ class SubmissionController
 
     public function create(Request $request, string $id): void
     {
+        // FEATURE-004: IP başına 5 saniyelik pencerede max 10 istek.
+        // Sliding window yerine fixed window — Redis INCR + EXPIRE ile atomik sayaç;
+        // pencere dolunca 429 + Retry-After döner.
+        $ip = $request->ip();
+        $windowSeconds = 5;
+        $maxRequests = 10;
+        $rateLimitKey = 'rl_submission_' . md5($ip);
+
+        try {
+            $redis = RedisClient::getInstance();
+            $current = $redis->incr($rateLimitKey);
+            if ($current === 1) {
+                $redis->expire($rateLimitKey, $windowSeconds);
+            }
+            if ($current > $maxRequests) {
+                $ttl = $redis->ttl($rateLimitKey);
+                $retryAfter = max(1, (int) $ttl);
+                Response::json(
+                    ['error' => 'Too Many Requests', 'retry_after' => $retryAfter],
+                    429,
+                    ['Retry-After' => (string) $retryAfter]
+                );
+            }
+        } catch (\RedisException) {
+            // Redis erişilemezse rate limit'i atla, isteği geçir
+        }
+
         $form = Form::find((int) $id);
         if (!$form) {
             Response::error('Not found', 404);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace JutForm\Tests;
 
+use JutForm\Core\Database;
 use JutForm\Tests\Support\IntegrationTestCase;
 
 final class EmailScheduleTest extends IntegrationTestCase
@@ -39,5 +40,25 @@ final class EmailScheduleTest extends IntegrationTestCase
             'recipient_email' => 'x@example.com',
         ]);
         $this->assertSame(404, $res['status']);
+    }
+
+    public function testScheduledAtStoredAsUtc(): void
+    {
+        $this->loginAs('poweruser');
+        $res = $this->postJson('/api/forms/1/scheduled-emails', [
+            'recipient_email' => 'tz-test@example.com',
+            'subject' => 'TZ test',
+            'body' => 'body',
+            'scheduled_at' => '2030-06-15 15:00:00',
+        ]);
+        $this->assertSame(201, $res['status']);
+        $id = $this->jsonBody($res)['id'];
+
+        $pdo = Database::getInstance();
+        $row = $pdo->prepare('SELECT scheduled_at FROM scheduled_emails WHERE id = ?');
+        $row->execute([$id]);
+        $stored = $row->fetchColumn();
+
+        $this->assertSame('2030-06-15 15:00:00', $stored);
     }
 }

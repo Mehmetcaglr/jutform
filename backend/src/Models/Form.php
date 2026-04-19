@@ -17,8 +17,14 @@ class Form
 
     public static function findByUser(int $userId): array
     {
+        // TICKET-007: SELECT * fields_json (LONGTEXT) dahil tüm kolonları çekiyor.
+        // Liste görünümünde fields_json kullanılmıyor; çıkarınca bellek ve
+        // network yükü önemli ölçüde düşer.
         $stmt = Database::getInstance()->prepare(
-            'SELECT * FROM forms WHERE user_id = ? ORDER BY updated_at DESC'
+            'SELECT id, user_id, title, description, status, is_public, created_at, updated_at
+             FROM forms
+             WHERE user_id = ?
+             ORDER BY updated_at DESC'
         );
         $stmt->execute([$userId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);

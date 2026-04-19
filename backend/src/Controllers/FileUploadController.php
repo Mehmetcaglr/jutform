@@ -37,7 +37,14 @@ class FileUploadController
         $orig = $_FILES['file']['name'];
         $mime = $_FILES['file']['type'] ?? 'application/octet-stream';
         $size = (int) ($_FILES['file']['size'] ?? 0);
-        $target = self::uploadDir() . '/' . basename($orig);
+
+        // TICKET-015: basename($orig) caused different forms' uploads with the
+        // same original name to overwrite the same disk path.
+        $ext = pathinfo($orig, PATHINFO_EXTENSION);
+        $safeExt = $ext !== '' ? '.' . preg_replace('/[^a-zA-Z0-9]/', '', $ext) : '';
+        $filename = 'form_' . (int) $id . '_' . uniqid('', true) . $safeExt;
+        $target = self::uploadDir() . '/' . $filename;
+
         if (!move_uploaded_file($_FILES['file']['tmp_name'], $target)) {
             Response::error('Upload failed', 500);
         }

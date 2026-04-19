@@ -2,6 +2,7 @@
 
 namespace JutForm\Controllers;
 
+use DateTimeZone;
 use JutForm\Core\Database;
 use JutForm\Core\Request;
 use JutForm\Core\RequestContext;
@@ -28,7 +29,17 @@ class EmailController
         if ($to === '') {
             Response::error('recipient_email required', 400);
         }
-        $scheduledAt = $when !== '' ? date('Y-m-d H:i:s', strtotime($when)) : date('Y-m-d H:i:s');
+
+        // TICKET-001: Worker compares scheduled_at as UTC; naive date() used server TZ.
+        if ($when !== '') {
+            $parsed = date_create($when, new DateTimeZone('UTC'));
+            $scheduledAt = $parsed !== false
+                ? $parsed->format('Y-m-d H:i:s')
+                : gmdate('Y-m-d H:i:s');
+        } else {
+            $scheduledAt = gmdate('Y-m-d H:i:s');
+        }
+
         $pdo = Database::getInstance();
         $stmt = $pdo->prepare(
             'INSERT INTO scheduled_emails (form_id, recipient_email, subject, body, scheduled_at, status, created_at)

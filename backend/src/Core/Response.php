@@ -4,17 +4,27 @@ namespace JutForm\Core;
 
 class Response
 {
-    public static function json(mixed $data, int $status = 200): void
+    /**
+     * @param array<string, string> $extraHeaders Additional HTTP headers (e.g. Retry-After)
+     */
+    public static function json(mixed $data, int $status = 200, array $extraHeaders = []): void
     {
         if (TestResponseBuffer::active()) {
-            TestResponseBuffer::capture([
+            $captured = [
                 'type' => 'json',
                 'status' => $status,
                 'body' => $data,
-            ]);
+            ];
+            if ($extraHeaders !== []) {
+                $captured['headers'] = $extraHeaders;
+            }
+            TestResponseBuffer::capture($captured);
         }
         http_response_code($status);
         header('Content-Type: application/json; charset=UTF-8');
+        foreach ($extraHeaders as $name => $value) {
+            header($name . ': ' . $value);
+        }
         echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }

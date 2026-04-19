@@ -47,6 +47,21 @@ final class FormCrudTest extends IntegrationTestCase
         $this->assertArrayHasKey('submission_count', $first);
     }
 
+    public function testListDoesNotIncludeFieldsJson(): void
+    {
+        // TICKET-007: Liste endpoint'i fields_json döndürmemeli —
+        // gereksiz LONGTEXT yükü yavaşlamaya katkıda bulunuyordu.
+        $this->loginAs('poweruser');
+        $res = $this->get('/api/forms');
+        $this->assertSame(200, $res['status']);
+        $body = $this->jsonBody($res);
+        $this->assertNotEmpty($body['forms'] ?? []);
+        $first = $body['forms'][0];
+        $this->assertArrayNotHasKey('fields_json', $first);
+        $this->assertArrayHasKey('id', $first);
+        $this->assertArrayHasKey('title', $first);
+    }
+
     public function testShowOwnedForm(): void
     {
         $this->loginAs('poweruser');
@@ -80,5 +95,26 @@ final class FormCrudTest extends IntegrationTestCase
         $show = $this->get('/api/forms/1');
         $payload = $this->jsonBody($show);
         $this->assertSame('light', $payload['settings']['theme_preference'] ?? '');
+    }
+
+    public function testRequireLoginSettingPersists(): void
+    {
+        // TICKET-003: Boolean settings may arrive as bool, int, or string; all map to 'true'/'false'.
+        $this->loginAs('poweruser');
+
+        $this->putJson('/api/forms/1', ['settings' => ['require_login' => true]]);
+        $res = $this->get('/api/forms/1');
+        $body = $this->jsonBody($res);
+        $this->assertSame('true', $body['settings']['require_login'] ?? '');
+
+        $this->putJson('/api/forms/1', ['settings' => ['require_login' => 0]]);
+        $res = $this->get('/api/forms/1');
+        $body = $this->jsonBody($res);
+        $this->assertSame('false', $body['settings']['require_login'] ?? '');
+
+        $this->putJson('/api/forms/1', ['settings' => ['require_login' => 'true']]);
+        $res = $this->get('/api/forms/1');
+        $body = $this->jsonBody($res);
+        $this->assertSame('true', $body['settings']['require_login'] ?? '');
     }
 }
