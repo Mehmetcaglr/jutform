@@ -22,7 +22,42 @@ final class WebhookTest extends IntegrationTestCase
     {
         $this->loginAs('poweruser');
         $res = $this->postJson('/api/forms/1/webhooks', [
+            'url' => 'https://127.0.0.1/hook',
+        ]);
+        $this->assertSame(400, $res['status']);
+        $body = $this->jsonBody($res);
+        $this->assertArrayHasKey('error', $body);
+    }
+
+    public function testCreateRejectsNonHttpsUrl(): void
+    {
+        $this->loginAs('poweruser');
+        $res = $this->postJson('/api/forms/1/webhooks', [
+            'url' => 'http://example.com/webhook',
+        ]);
+        $this->assertSame(400, $res['status']);
+        $body = $this->jsonBody($res);
+        $this->assertSame('Only HTTPS webhook URLs are allowed', $body['error'] ?? null);
+    }
+
+    public function testCreateRejectsLocalUrlHttp(): void
+    {   
+        // HTTP + local IP → önce HTTPS kontrolü bloklamalı
+        $this->loginAs('poweruser');
+        $res = $this->postJson('/api/forms/1/webhooks', [
             'url' => 'http://127.0.0.1/hook',
+        ]);
+        $this->assertSame(400, $res['status']);
+        $body = $this->jsonBody($res);
+        $this->assertArrayHasKey('error', $body);
+    }
+
+    public function testCreateRejectsLocalUrlHttps(): void
+    {
+        // HTTPS ama local IP → HTTPS kontrolü geçer, isLocalRequest() bloklamalı
+        $this->loginAs('poweruser');
+        $res = $this->postJson('/api/forms/1/webhooks', [
+            'url' => 'https://127.0.0.1/hook',
         ]);
         $this->assertSame(400, $res['status']);
         $body = $this->jsonBody($res);
@@ -33,7 +68,7 @@ final class WebhookTest extends IntegrationTestCase
     {
         $this->loginAs('poweruser');
         $res = $this->postJson('/api/forms/1/webhooks', [
-            'url' => 'https://example.com/webhook',
+            'url' => 'https://8.8.8.8/webhook',
             'events' => 'submission.created',
         ]);
         $this->assertSame(201, $res['status']);
@@ -46,7 +81,7 @@ final class WebhookTest extends IntegrationTestCase
     {
         $this->loginAs('poweruser');
         $created = $this->postJson('/api/forms/1/webhooks', [
-            'url' => 'https://example.com/webhook',
+            'url' => 'https://8.8.8.8/webhook',
             'events' => 'submission.created',
         ]);
         $createdBody = $this->jsonBody($created);

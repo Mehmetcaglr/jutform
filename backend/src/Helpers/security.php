@@ -6,9 +6,72 @@
 function isLocalRequest(string $url): bool
 {
     $parts = parse_url($url);
-    $host = $parts['host'] ?? '';
-    $host = strtolower($host);
-    if ($host === '127.0.0.1' || $host === 'localhost') {
+
+    // URL auth trick: http://192.168.1.1@evil.com/ → host = evil.com ama
+    // userinfo içinde iç IP var; her ikisini de kontrol et.
+    $host = strtolower($parts['host'] ?? '');
+    $user = strtolower($parts['user'] ?? '');
+
+    foreach ([$host, $user] as $candidate) {
+        if ($candidate === '') {
+            continue;
+        }
+        if (isBlockedHost($candidate)) {
+            return true;
+        }
+    }
+
+    // DNS rebinding'e karşı: host'u resolve et, dönen IP'leri kontrol et.
+    // Sadece public internet IP'lerine izin ver.
+    $resolved = @gethostbynamel($host);
+    if ($resolved === false) {
+        // Resolve edilemedi — güvenli tarafta kal, reddet.
+        return true;
+    }
+    foreach ($resolved as $ip) {
+        if (isBlockedIp($ip)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function isBlockedHost(string $host): bool
+{
+    $blocked = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'];
+    if (in_array($host, $blocked, true)) {
+        return true;
+    }
+    // AWS/GCP/Azure metadata endpoint
+    if ($host === '169.254.169.254') {
+        return true;
+    }
+    return false;
+}
+
+function isBlockedIp(string $ip): bool
+{
+    // Loopback
+    if ($ip === '127.0.0.1' || $ip === '::1') {
+        return true;
+    }
+    // Link-local (metadata endpoints)
+    if (str_starts_with($ip, '169.254.')) {
+        return true;
+    }
+    // RFC1918 iç ağlar
+    if (
+        str_starts_with($ip, '10.')      ||
+        str_starts_with($ip, '192.168.') ||
+        str_starts_with($ip, '172.16.')  ||
+        str_starts_with($ip, '172.17.')  ||
+        str_starts_with($ip, '172.18.')  ||
+        str_starts_with($ip, '172.19.')  ||
+        str_starts_with($ip, '172.2')    ||
+        str_starts_with($ip, '172.30.')  ||
+        str_starts_with($ip, '172.31.')
+    ) {
         return true;
     }
     return false;

@@ -6,9 +6,18 @@ class WebhookService
 {
     public static function fire(string $url, array $payload, string $method = 'POST'): array
     {
+        // TICKET-010: URL create'te validate edildi ama DB'ye yazıldıktan sonra
+        // tekrar kontrol edilmiyor. Test endpoint'i veya doğrudan DB manipülasyonu
+        // ile iç URL'ler tetiklenebilir. Her fire'da tekrar validate et.
         if (\isLocalRequest($url)) {
             return ['ok' => false, 'error' => 'local_urls_not_allowed'];
         }
+
+        // Sadece HTTPS'e izin ver — HTTP üzerinden iç ağ sızıntısı riski var.
+        if (!str_starts_with(strtolower($url), 'https://')) {
+            return ['ok' => false, 'error' => 'https_required'];
+        }
+
         $method = strtoupper($method);
         $httpOpts = [
             'method' => $method,

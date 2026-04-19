@@ -26,6 +26,10 @@ class WebhookController
         if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
             Response::error('Invalid url', 400);
         }
+        // TICKET-010: Sadece HTTPS webhook URL'lerine izin ver.
+        if (!str_starts_with(strtolower($url), 'https://')) {
+            Response::error('Only HTTPS webhook URLs are allowed', 400);
+        }
         if (\isLocalRequest($url)) {
             Response::error('URL not allowed', 400);
         }

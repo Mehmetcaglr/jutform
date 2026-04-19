@@ -38,9 +38,16 @@ class AdminController
 
     public function internalConfig(Request $request): void
     {
-        if (!\isInternalRequest()) {
+        // TICKET-010: X-Forwarded-For kullanıcı tarafından set edilebilir,
+        // isInternalRequest() kandırılabilir. Shared secret ile koruyoruz.
+        $fromEnv = getenv('INTERNAL_API_TOKEN');
+        $expectedToken = $fromEnv !== false ? (string) $fromEnv : (string) ($_ENV['INTERNAL_API_TOKEN'] ?? '');
+        $providedToken = $request->header('X-Internal-Token') ?? '';
+
+        if ($expectedToken === '' || !hash_equals($expectedToken, $providedToken)) {
             Response::error('Forbidden', 403);
         }
+
         $pdo = Database::getInstance();
         $rows = $pdo->query('SELECT config_key, value FROM app_config ORDER BY id DESC LIMIT 50')
             ->fetchAll(\PDO::FETCH_ASSOC);

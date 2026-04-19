@@ -29,6 +29,12 @@ if (getenv('DB_PASS') === false) {
     putenv('DB_PASS=jutform_secret');
 }
 
+// TICKET-010: AdminController::internalConfig tests need a non-empty token.
+if (getenv('INTERNAL_API_TOKEN') === false || getenv('INTERNAL_API_TOKEN') === '') {
+    putenv('INTERNAL_API_TOKEN=jutform-test-internal-token');
+}
+$_ENV['INTERNAL_API_TOKEN'] = (string) getenv('INTERNAL_API_TOKEN');
+
 $sessionPath = sys_get_temp_dir() . '/jutform-phpunit-sessions';
 if (!is_dir($sessionPath)) {
     @mkdir($sessionPath, 0777, true);

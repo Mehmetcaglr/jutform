@@ -26,9 +26,22 @@ final class AdminTest extends IntegrationTestCase
         $this->assertIsFloat($body['revenue_total']);
     }
 
-    public function testInternalConfigFromLoopback(): void
+    public function testInternalConfigForbiddenWithoutToken(): void
     {
         $req = Request::create('GET', '/internal/admin/config', [], null, [], [
+            'REMOTE_ADDR' => '127.0.0.1',
+        ]);
+        $res = $this->dispatch($req);
+        $this->assertSame(403, $res['status']);
+    }
+
+    public function testInternalConfigOkWithValidToken(): void
+    {
+        $token = (string) getenv('INTERNAL_API_TOKEN');
+        $this->assertNotSame('', $token);
+        $req = Request::create('GET', '/internal/admin/config', [], null, [
+            'X-Internal-Token' => $token,
+        ], [
             'REMOTE_ADDR' => '127.0.0.1',
         ]);
         $res = $this->dispatch($req);
