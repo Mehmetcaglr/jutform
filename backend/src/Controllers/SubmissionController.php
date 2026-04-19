@@ -86,6 +86,9 @@ class SubmissionController
         }
         $rows = Submission::findByForm((int) $id, 5000, 0);
         $fh = fopen('php://temp', 'r+');
+        // TICKET-013: Excel, BOM olmadan UTF-8 CSV'yi Latin-1 olarak yorumlar.
+        // Türkçe karakter bozulmasını önlemek için BOM ekliyoruz.
+        fwrite($fh, "\xEF\xBB\xBF");
         fputcsv($fh, ['id', 'submitted_at', 'data_json']);
         foreach ($rows as $r) {
             fputcsv($fh, [$r['id'], $r['submitted_at'], $r['data_json']]);

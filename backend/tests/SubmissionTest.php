@@ -54,5 +54,7 @@ final class SubmissionTest extends IntegrationTestCase
         $csv = (string) ($res['body'] ?? '');
         $this->assertStringContainsString('id', $csv);
         $this->assertStringContainsString('data_json', $csv);
+        // UTF-8 BOM kontrolü
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
     }
 }
